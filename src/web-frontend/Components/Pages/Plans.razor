@@ -1,0 +1,55 @@
+@page "/plans"
+@inject WebFrontend.Services.IPlannerClient PlannerClient
+
+<h2 class="text-xl font-bold mb-4">Your Meal Plans</h2>
+
+@if (_loading)
+{
+    <p>Loading...</p>
+}
+else if (_error != null)
+{
+    <p class="text-red-600">@_error</p>
+}
+else if (_plans.Count == 0)
+{
+    <p>No plans yet.</p>
+}
+else
+{
+    <ul class="space-y-2">
+        @foreach (var plan in _plans)
+        {
+            <li>
+                <a href="@($"/plans/{plan.Id}")" class="text-blue-600 underline">
+                    Week of @plan.WeekOf
+                </a>
+                <span class="text-sm text-gray-500 ml-2">
+                    (@plan.Meals.Count meal(s))
+                </span>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    private List<WebFrontend.Models.WeeklyPlanDto> _plans = new();
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _plans = await PlannerClient.GetRecentPlansAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

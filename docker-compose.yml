@@ -1,0 +1,152 @@
+services:
+  recipes-db:
+    image: postgres:16
+    container_name: recipes-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: recipes
+    ports:
+      - "5433:5432"
+    volumes:
+      - recipes_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d recipes"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  planner-db:
+    image: postgres:16
+    container_name: planner-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: planner
+    ports:
+      - "5434:5432"
+    volumes:
+      - planner_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d planner"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  recipes-api:
+    build:
+      context: ./src
+      dockerfile: ./recipes-api/Dockerfile
+    container_name: recipes-api
+    restart: unless-stopped
+    environment:
+      # This is what your RecipesDbContext will read.
+      # Host is 'recipes-db' (the service name above), NOT localhost.
+      ASPNETCORE_URLS: http://+:8080
+      ASPNETCORE_ENVIRONMENT: Development
+      OTEL__EXPORTER__OTLP__ENDPOINT: http://otel-collector:4317
+      ConnectionStrings__RecipesDb: Host=recipes-db;Database=recipes;Username=postgres;Password=postgres
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      recipes-db:
+        condition: service_healthy
+    ports:
+      # hostPort:containerPort
+      - "5042:8080"
+
+  planner-api:
+    build:
+      context: ./src
+      dockerfile: ./planner-api/Dockerfile
+    container_name: planner-api
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+      ASPNETCORE_ENVIRONMENT: Development
+      OTEL__EXPORTER__OTLP__ENDPOINT: http://otel-collector:4317
+      # Planner's own DB connection
+      ConnectionStrings__PlannerDb: Host=planner-db;Database=planner;Username=postgres;Password=postgres
+      # Planner needs to call Recipes. Inside the compose network it can hit http://recipes-api:8080
+      Services__Recipes__BaseUrl: http://recipes-api:8080
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      planner-db:
+        condition: service_healthy
+      recipes-api:
+        condition: service_started
+    ports:
+      - "5043:8080"
+
+  web-frontend:
+    build:
+      context: ./src
+      dockerfile: ./web-frontend/Dockerfile
+    ports:
+      - "5080:8080"
+    environment:
+      # This is what Program.cs will read
+      Services__Planner__BaseUrl: http://planner-api:8080
+      OTEL__EXPORTER__OTLP__ENDPOINT: http://otel-collector:4317
+    depends_on:
+      planner-api:
+        condition: service_healthy
+    volumes:
+      - web_keys:/root/.aspnet/DataProtection-Keys
+
+  otel-collector:
+    image: otel/opentelemetry-collector:0.103.1
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./observability/otel-collector.yml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "4317:4317"   # OTLP gRPC (optional host exposure)
+      - "4318:4318"   # OTLP HTTP (optional)
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.57
+    ports:
+      - "16686:16686" # Jaeger UI
+    depends_on:
+      - otel-collector
+
+  prometheus:
+    image: prom/prometheus:v2.55.0
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    depends_on:
+      - prometheus
+
+  gateway:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "8080:80"
+    depends_on:
+      - web-frontend
+      - planner-api
+      - recipes-api
+
+volumes:
+  recipes_data:
+  planner_data:
+  web_keys:

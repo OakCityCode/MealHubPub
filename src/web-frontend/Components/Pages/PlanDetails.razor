@@ -1,0 +1,133 @@
+@page "/plans/{PlanId:guid}"
+@using WebFrontend.Models
+@inject WebFrontend.Services.IPlannerClient PlannerClient
+
+<h2 class="text-xl font-bold mb-4">Plan Details</h2>
+
+@if (_loading)
+{
+    <p>Loading...</p>
+}
+else if (_error != null)
+{
+    <p class="text-red-600">@_error</p>
+}
+else if (_plan is null)
+{
+    <p>Plan not found.</p>
+}
+else
+{
+    <h3 class="font-semibold mb-2">Week of @_plan.WeekOf</h3>
+
+<h4 class="font-semibold mt-4">Meals</h4>
+
+@if (_loading)
+{
+    <p>Loading meals...</p>
+}
+else if (_plan?.Meals is null || _plan.Meals.Count == 0)
+{
+    <p>No meals scheduled for this week.</p>
+}
+else
+{
+    // Map recipeId -> recipeName for fast lookup
+    var recipeNameById = _recipes?
+        .ToDictionary(r => r.Id, r => r.Name)
+        ?? new Dictionary<Guid, string>();
+
+    <table class="border border-gray-400 text-sm">
+        <thead class="bg-gray-100">
+            <tr>
+                <th class="border px-2 py-1">Recipe</th>
+                <th class="border px-2 py-1">Day</th>
+                <th class="border px-2 py-1">Slot</th>
+                <th class="border px-2 py-1">Notes</th>
+            </tr>
+        </thead>
+        <tbody>
+        @foreach (var meal in _plan.Meals)
+        {
+            var recipeName = _recipes?
+                .FirstOrDefault(r => r.Id == meal.RecipeId)
+                ?.Name ?? "(unknown recipe)";
+
+            recipeNameById.TryGetValue(meal.RecipeId, out string? nameForMeal);
+            <tr>
+                <td class="border px-2 py-1">@nameForMeal</td>
+                <td class="border px-2 py-1">@meal.Day</td>
+                <td class="border px-2 py-1">@meal.Slot</td>
+                <td class="border px-2 py-1">@meal.Notes</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+    <h4 class="font-semibold mt-6">Recipes in this plan</h4>
+
+    @if (_recipes?.Count == 0)
+    {
+        <p>No recipes found for this plan.</p>
+    }
+    else if (_recipes is null)
+    {
+        <p>Loading recipes…</p>
+    }
+    else
+    {
+        <ul class="space-y-2">
+        @foreach (var r in _recipes)
+        {
+            <li class="border rounded p-2">
+                <div class="font-semibold">@r.Name</div>
+                @if (r.Tags.Count > 0)
+                {
+                    <div class="text-xs text-gray-600">
+                        Tags: @string.Join(", ", r.Tags)
+                    </div>
+                }
+                <div class="mt-2 text-sm">
+                    <div class="font-semibold">Ingredients:</div>
+                    <ul class="list-disc ml-5">
+                        @foreach (var ing in r.Ingredients)
+                        {
+                            <li>@ing.Quantity @ing.Unit @ing.Name</li>
+                        }
+                    </ul>
+                </div>
+            </li>
+        }
+        </ul>
+    }
+}
+
+@code {
+    [Parameter] public Guid PlanId { get; set; }
+
+    private WeeklyPlanDto? _plan;
+    private List<RecipeSummaryDto>? _recipes;
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _error = null;
+
+        try
+        {
+            _plan = await PlannerClient.GetPlanAsync(PlanId);
+            _recipes = await PlannerClient.GetPlanRecipesAsync(PlanId);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}
