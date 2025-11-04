@@ -80,8 +80,8 @@ Docker Compose orchestrates the services, while OpenTelemetry, Prometheus, Grafa
 ### 2️⃣ Build and Run
 Clone and navigate into the project:
 ```bash
-git clone https://github.com/<yourusername>/MealHub.git
-cd MealHub
+git clone https://github.com/OakCityCode/MealHubPub.git
+cd MealHubPub
 ```
 
 Start all services:
@@ -117,7 +117,7 @@ This will launch:
 
 ## 🧰 Project Structure
 
-MealHub/
+MealHubPub/
 │
 ├── src/
 │   ├── contracts/              # Shared DTOs between services
